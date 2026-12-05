@@ -39,6 +39,15 @@ dev-backend:
 dev-web:
     cd frontend && pnpm dev
 
+# Mechanical verification gate: proportionate fast checks based on git diff
+check *args:
+    python3 tools/check.py {{ args }}
+
+# Unit tests and regression evals for the AI harness (.agents/hooks, evals, scripts)
+test-harness:
+    python3 -m unittest discover -s tools/git
+    python3 .agents/evals/run_harness_evals.py
+
 # All tests
 test: up
     python3 -m unittest discover -s tools/git
