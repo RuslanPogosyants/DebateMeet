@@ -1,0 +1,12 @@
+diff --git a/backend/src/debatemeet/round/domain/round.py b/backend/src/debatemeet/round/domain/round.py
+index 0000000..1111111 100644
+--- a/backend/src/debatemeet/round/domain/round.py
++++ b/backend/src/debatemeet/round/domain/round.py
+@@ -576,6 +576,4 @@ class Round:
+         self._record(
+             ParticipantDisconnected(at=now, participant_id=participant.id, sid=sid, cause=cause)
+         )
+-        if self.judge_flag.holder == participant.id:
+-            self._release_flag(participant, ReleaseReason.HOLDER_DISCONNECTED, now)
+ 
+     def _release_flag(self, holder: Participant, reason: ReleaseReason, now: datetime) -> None:
