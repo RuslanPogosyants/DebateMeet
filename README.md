@@ -1,125 +1,125 @@
 # DebateMeet
 
-Площадка для раундов британского парламентского формата (БПФ): одна ссылка — один раунд.
+![Python 3.14](https://img.shields.io/badge/Python-3.14-3776AB?logo=python&logoColor=white)
+![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)
+![React 19](https://img.shields.io/badge/React-19-61DAFB?logo=react&logoColor=black)
+![Postgres 18](https://img.shields.io/badge/Postgres-18-4169E1?logo=postgresql&logoColor=white)
+![LiveKit](https://img.shields.io/badge/LiveKit-self--hosted-111827)
 
-Внутри раунда шесть комнат: база, OG, OO, CG, CO и судейская. Кроме них — общие таймеры, резолюция, жребий позиций, поднятые руки и общий чат. Платформа показывает и подсказывает, но никого не перемещает и не глушит сама: это делает только судья вручную.
+**DebateMeet** — веб-платформа для проведения раундов британского парламентского формата дебатов (БПФ): одна ссылка = один живой раунд. Модульный монолит (DDD, Ports & Adapters) на FastAPI + Postgres 18 + self-hosted LiveKit + React/TypeScript с жёсткой проверкой слоёв (`import-linter`, `dependency-cruiser`), property-тестами `Hypothesis`, автоэкспортом OpenAPI-контракта и E2E в Playwright.
 
-Стек: LiveKit self-hosted, FastAPI, Postgres, React.
+- **6 логических комнат в одном раунде:** база, `OG`, `OO`, `CG`, `CO` и судейская — плюс общие таймеры подготовки и речи, резолюция, жребий позиций, поднятые руки, реакции и общий чат.
+- **Человек управляет, платформа не мешает:** система никого не перемещает и не мьютит автоматически — в ней нет авто-фаз раунда. Флаг судьи сбрасывается мгновенно при отключении (с заметной кнопкой возврата), а отзыв участников делается только вручную по комнате (`recall`) или целиком (`recall_all`).
+- **Доступ и эксплуатация:** вход по непредсказуемой ссылке без аккаунтов, диагностика качества связи и устройств перед входом, администрирование через серверный CLI (`just admin`).
 
-**Статус на 27 октября 2026:** код срезов 0а/0б и 1–6 реализован; B6 на ветке `codex/slice-6-resilience` принят по локальным инженерным проверкам. Комнаты, флаг, таймеры, резолюция, жребий, чат, руки, микрофоны и реакции дополнены диагностикой и отчётами, качеством связи, выбором устройств, раскладкой сцены и терминальным удалением раунда через CLI.
+---
 
-Итог B6: **862 backend-теста без пропусков, 512 frontend-тестов и все 28 E2E пройдены**. Полный lint/type/layer check и три локальных образа пройдены; начальный JavaScript — **112,5 кБ gzip из 150 кБ**. Независимые ревью закрыли подтверждённые находки, включая поздний захват камеры/микрофона и старый sender после reconnect. A6 `757f9cf8b1f73b7d91edcc3948bc91b61c073089` — проверенная actual-source граница отката. Удалённый CI, слияние и выкатка подтверждаются отдельно; сервер пока не развёрнут.
+## Эталонная витрина Harness Engineering
 
-Утверждённый объём и порядок A6/B6 — в [плане среза 6](docs/implementation-slice-6.md), актуальные доказательства — в [разделе 11 архитектуры](docs/architecture.md#текущий-статус-реализации). Проверены настоящее прохождение медиа через локальные Postgres/LiveKit, изоляция комнат, таймеры, звук в скрытой вкладке, строгий autoplay, микрофоны и личная громкость. Actual-source проверки таймеров, B4 → A4 → B4 и B5 → A5 → B5, а также новый B6 → исходники A6 → B6 подтверждают совместимость кода и БД; это не выполненный откат сервера.
+> **Важная оговорка:** этот репозиторий используется как сквозная демонстрация для курса по **Harness Engineering**. Здесь сознательно собран **полный стек AI-харнеса с запасом** — от сжатого `AGENTS.md` и хуков до read-only субагентов, evals и ретро-телеметрии. Для реального небольшого проекта одного разработчика весь этот набор не нужен: берите только те слои, которые оправданы вашим *blast radius*.
 
-Физическую проверку эха в Chrome на динамиках ноутбука автор отложил; до её результата громкость выше 100% не включается. Исправленный замер среза 2 с `netem` сохранил p95 звука **664 мс**, видео **998 мс** при задержке `100 ± 20 мс` и потерях `1%`. Удалённый зелёный CI, слияния, выкатка и приёмка на настоящей сети не подтверждены; стенд запланирован после шестого среза ([ADR 0001](docs/adr/0001-stand-after-slice-6.md)).
+**Главный принцип устройства — единый источник истины в `.agents/`.** Вся логика правил, памяти, скиллов, хуков, субагентов и evals лежит в одной папке `.agents/`, а платформенные файлы (`.claude/settings.json`, `opencode.jsonc`, `.opencode/plugins/repo-guard.ts`) работают только как тонкие адаптеры без дублирования логики.
 
-## Документы
-
-- [docs/spec.md](docs/spec.md) — что строим: решения MVP.
-- [docs/architecture.md](docs/architecture.md) — как устроено:
-  - глоссарий, контексты, агрегаты и инварианты;
-  - слои, персистентность, интеграция с LiveKit, фронтенд, API;
-  - тесты, CI/CD, дорожная карта.
-- [docs/design.md](docs/design.md) — как выглядит и ведёт себя интерфейс: направление «Реплика».
-- [docs/implementation-slice-6.md](docs/implementation-slice-6.md) — утверждённый план v2, граница A6/B6, инварианты и wire-контракт.
-- [SECURITY.md](SECURITY.md) — модель доступа и порядок сообщения об уязвимости; частный канал пока не подтверждён.
-- [docs/research.md](docs/research.md) — исходный ресерч с источниками, исторический документ.
-- [docs/adr/](docs/adr/) — записи о крупных решениях.
-
-## Что нужно
-
-- Docker с Compose;
-- [uv](https://docs.astral.sh/uv/): Python 3.14 он поставит сам;
-- Node 24 или новее и pnpm версии из `packageManager` в `frontend/package.json` (сейчас 12.6.0);
-- [just](https://just.systems) и [lefthook](https://github.com/evilmartians/lefthook);
-- системный `python3` 3.9 или новее — для git-хуков.
-
-## Первый запуск
-
-```bash
-just setup
+```mermaid
+flowchart LR
+    Entry["AGENTS.md (~28 строк)"] --> Rules[".agents/rules/ + memory/"]
+    Entry --> Skills[".agents/skills/ (/spec → /plan → /dev → /review → /pr)"]
+    Skills --> Gate["Механический гейт: just check"]
+    Skills --> Agents[".agents/agents/ (read-only explorers & reviewers)"]
+    Hooks[".agents/hooks/ (git, secrets, lint)"] --> Adapters["Адаптеры: hooks.json / .claude / .opencode"]
+    MCP["opencode.jsonc (Chrome DevTools + Postgres agent_ro)"] --> Sandbox["deploy/dev/Dockerfile.sandbox"]
+    Gate --> Retro[".agents/evals/ + metrics/ + /session-retro"]
 ```
 
-`setup` ставит зависимости бэкенда и фронтенда, git-хуки и создаёт `backend/.env` из `backend/.env.example`.
+### Слои AI-харнеса
+
+| Слой | Где лежит | Назначение |
+|---|---|---|
+| **Точка входа** | [`AGENTS.md`](AGENTS.md) (`CLAUDE.md`) | Компактный маршрутизатор (~28 строк): жёсткие границы, команды и таблица «когда что читать». |
+| **Rules & Memory** | [`.agents/rules/`](.agents/rules/) · [`.agents/memory/`](.agents/memory/) | Продуктовые инварианты (`product-behavior.md`), scoped-правила (`backend-domain.md`, `frontend-media.md`), `tactical-design.md`, `git-pr-policy.md`, а также `gotchas.md` (≤ 80 строк) и `stack-facts.md`. |
+| **Workflow Skills** | [`.agents/skills/`](.agents/skills/) | 7 `slash-only` скиллов полного цикла: `/spec`, `/plan`, `/dev`, `/debug`, `/review`, `/pr` (с Tier 3 скриптом `check_pr_ready.py`), `/session-retro` (с zero-token сканером `retro_scan.py`). |
+| **Hooks & Адаптеры** | [`.agents/hooks/`](.agents/hooks/) → [`hooks.json`](.agents/hooks.json), [`.claude/settings.json`](.claude/settings.json), [`repo-guard.ts`](.opencode/plugins/repo-guard.ts) | `git-guard.py` (защита git/gh и `.env`), `secret-and-harness-guard.py` (блок `.env`/ключей и самозащита харнеса), `post-edit-lint.py` (`ruff`/`oxlint` после правки). |
+| **MCP & Sandbox** | [`opencode.jsonc`](opencode.jsonc) · [`postgres-init.sql`](deploy/dev/postgres-init.sql) · [`Dockerfile.sandbox`](deploy/dev/Dockerfile.sandbox) | Pinned `chrome-devtools-mcp@1.12.0` (`codemode: true`), read-only роль БД `agent_ro`, явный `external_directory: ask` и шаблон Hardened Docker. |
+| **Субагенты & CI** | [`.agents/agents/`](.agents/agents/) · [`agent-pr-review.yml.example`](.github/workflows/agent-pr-review.yml.example) | Read-only исследователи (`explorer-backend`, `explorer-frontend`), 3 ортогональных ревьюера, контракт `worker-contract.md` (`Disjoint File Ownership`) и шаблон headless CI. |
+| **Evals & Практики** | [`.agents/evals/`](.agents/evals/) · [`.agents/metrics/counters.json`](.agents/metrics/counters.json) · [`docs/course-artifacts/`](docs/course-artifacts/) | 18 детерминированных регрессионных evals харнеса, счётчики ошибок, 4 санитизированные трассы и патч управляемой поломки `break-domain-flag.patch`. |
+
+---
+
+## Быстрый старт
+
+### Вариант 1 — За 2 минуты без Docker и LiveKit (идеально для знакомства и курса)
 
 ```bash
-just dev
+# 1. Проверить весь AI-харнес (24 unit-теста хуков + 18 регрессионных evals)
+just test-harness
+
+# 2. Запустить чистое Python-ядро домена + stateful Hypothesis-тесты
+cd backend && uv run pytest tests/round/domain
+
+# 3. Прогнать соразмерный механический гейт по текущему diff
+just check
 ```
 
-`dev` поднимает Postgres и LiveKit из `compose.yaml`, применяет миграции, затем запускает бэкенд на `:8000` и Vite на `:5173`. Откройте <http://localhost:5173>: создайте раунд, скопируйте ссылку и войдите в базу. Затем можно переходить между шестью комнатами и взять свободный флаг судьи. Микрофон при входе выключен; камеру выбирают перед входом. Ctrl-C останавливает всё, кроме контейнеров; их останавливает `just down`.
+### Вариант 2 — Полный локальный стек (Postgres 18 + LiveKit + Backend + Vite)
 
-## Команды
+**Требования:** Docker с Compose, [uv](https://docs.astral.sh/uv/) (сам поставит Python 3.14), Node ≥ 24, `pnpm@12.6.0`, [just](https://just.systems), [lefthook](https://github.com/evilmartians/lefthook), системный `python3` ≥ 3.9.
+
+```bash
+just setup   # зависимости backend/frontend, git-хуки, backend/.env из .env.example
+just dev     # Postgres (:5450), LiveKit (:7880), миграции, FastAPI (:8000) и Vite (:5173)
+```
+
+Откройте <http://localhost:5173>, создайте раунд и скопируйте ссылку. `Ctrl-C` останавливает процессы приложения; контейнеры останавливаются командой `just down` (данные сохраняются).
+
+---
+
+## Основные команды
 
 | Команда | Что делает |
 |---|---|
-| `just setup` | зависимости, git-хуки, `backend/.env` |
-| `just up`, `just down` | Postgres и LiveKit из `compose.yaml`; данные остаются |
-| `just dev` | контейнеры, бэкенд и Vite вместе |
-| `just dev-backend`, `just dev-web` | бэкенд или Vite по отдельности |
-| `just test` | unit- и интеграционные тесты, включая Postgres и LiveKit |
-| `just test-e2e` | собранное приложение и настоящий локальный стек; Chromium с поддельными устройствами, изоляция звука, перенос вкладки, таймеры, чат, реакции и громкость |
-| `just measure-rooms` | отдельный локальный замер 30 переходов с задержкой `100 ± 20 мс` и потерями `1%` через `netem`; результат не заменяет проверку настоящей сети |
-| `just lint` | линтеры, проверка типов и правила слоёв |
-| `just fmt` | форматирование и безопасные автоисправления |
-| `just contract` | перегенерировать `frontend/src/contract` из OpenAPI бэкенда |
-| `just migrate` | довести dev-базу до последней миграции, как агент выкатки на сервере |
-| `just migration 0008 "…"` | начать следующую ревизию схемы в `backend/src/debatemeet/migrations/versions/` |
-| `just admin show ROUND_ID` | снимок раунда без секретов; остальные служебные команды приведены ниже |
-| `just bots N` | N тестовых участников: у каждого тон и тестовая картинка |
-| `just echo-check` | проверка эха на динамиках ноутбука: голосовой бот и страница замера для Chrome |
-| `just images` | собрать образы `debatemeet-backend:dev`, `debatemeet-web:dev` и бандл развёртывания `debatemeet-bundle:dev` с версией текущего коммита |
+| `just check` | Механический гейт: выбирает нужные быстрые проверки по `git diff` (поддерживает `--all`, `--json`) |
+| `just test-harness` | Unit-тесты `tools/git` + 18 детерминированных evals в `.agents/evals/` |
+| `just lint` / `just fmt` | `ruff`, `mypy --strict`, `import-linter`, `oxlint`, `prettier`, `typecheck`, `dependency-cruiser` |
+| `just test` / `just test-e2e` | Полные backend/frontend тесты / E2E Playwright против реальных Postgres и LiveKit |
+| `just contract` | Перегенерировать `frontend/src/contract/` (`openapi.json`, `api.d.ts`) из бэкенда |
+| `just migrate` / `just bots N` | Применить миграции / запустить `N` тестовых медиа-ботов в комнате |
 
-Тест вебхуков LiveKit слушает порт 8000. Если запущен `just dev-backend`, этот тест пропускается. Для `just test-e2e` освободите порты 8000 и 4173; перед первым прогоном установите Chromium командой `cd frontend && pnpm exec playwright install chromium`. E2E создаёт отдельную временную БД на каждый прогон и удаляет её после остановки приложения; dev-данные и состояние предыдущих прогонов не сбрасываются. `debatemeet_test` служит родительским тестовым подключением; другое тестовое подключение задаёт `DM_E2E_DATABASE_URL`.
+---
 
-## Служебные команды
+## Устройство репозитория
 
-В dev выполняйте их из корня репозитория; настройки берутся из `backend/.env`:
+| Каталог | Что внутри |
+|---|---|
+| `backend/` | FastAPI, модульный монолит (`round/`, `media/`, `shared/`), Alembic-миграции, `Hypothesis`-тесты, dev-боты |
+| `frontend/` | React 19 + TypeScript 6 SPA (гексагон `contract/domain/application/infrastructure/ui`), Vitest + Playwright |
+| `.agents/` | Единый источник истины AI-харнеса (rules, memory, skills, hooks, agents, metrics, evals) |
+| `deploy/` | Локальный стек (`deploy/dev/`) и серверный бандл развёртывания с агентом выкатки (`deploy/server/`) |
+| `tools/` | `tools/check.py` (механический гейт), `tools/git/` (политика коммитов и тесты хуков) |
+| `docs/` | [`spec.md`](docs/spec.md), [`architecture.md`](docs/architecture.md), [`design.md`](docs/design.md), [`adr/`](docs/adr/), [`course-artifacts/`](docs/course-artifacts/) |
+
+---
+
+<details>
+<summary><strong>Служебные команды (<code>just admin</code>) и заметки по E2E</strong></summary>
 
 ```bash
 just admin show ROUND_ID
 just admin release-judge ROUND_ID
 just admin remove-participant ROUND_ID PARTICIPANT_ID
-just admin close-entry ROUND_ID
-just admin open-entry ROUND_ID
+just admin close-entry ROUND_ID / open-entry ROUND_ID
 just admin messages ROUND_ID --limit 50
 just admin delete-message ROUND_ID MESSAGE_ID
-just admin delete-messages-of ROUND_ID PARTICIPANT_ID
 just admin delete-round ROUND_ID
 just admin diagnostics-summary ROUND_ID
 just admin diagnostic-report REPORT_ID
 ```
 
-`show` возвращает снимок с публичными id участников, без секретов и их хешей; сообщения читаются отдельно через `messages`. Закрытие входа касается новых участников; повторный вход с действующими сохранёнными данными остаётся доступен. Удаление участника отзывает секрет и ставит удаление из LiveKit в transactional outbox: завершение CLI подтверждает запись команды, а фактическое отключение доставляет работающий публикатор. Удаление сообщений очищает текст и имя и доставляет клиентам tombstones.
+- Тест вебхуков LiveKit слушает порт `:8000` (пропускается, если запущен `just dev-backend`).
+- Для `just test-e2e` освободите порты `:8000` и `:4173` и установите Chromium: `cd frontend && pnpm exec playwright install chromium`.
+- Подробный статус срезов и архитектурные решения зафиксированы в [`docs/architecture.md`](docs/architecture.md) и [`SECURITY.md`](SECURITY.md).
 
-`delete-round` терминально удаляет пользовательские данные раунда и сохраняет tombstone; прежняя ссылка не переиспользуется. Ответ `{"deleted": true, "mediaCleanup": "background", "deletedAt": …}` подтверждает коммит в БД. Физическую MediaRoom закрывает фоновый потребитель outbox, поэтому ответ не означает, что SDK-удаление уже закончено. Повтор для известного tombstone успешен, неизвестный id даёт ошибку.
+</details>
 
-`diagnostics-summary ROUND_ID` читает техническую сводку раунда; `diagnostic-report REPORT_ID` — сохранённый отчёт по UUIDv4, показанному клиентом после успешного сохранения. Вывод ограничен разрешёнными техническими полями; имя, чат, секреты и исходные URL в него не входят.
+---
 
-На сервере те же команды запускаются рядом с установленными `agent.py` и `compose.yaml`: `deploy/server/justfile` входит в бандл и использует `python3 agent.py compose exec -T backend python -m debatemeet.admin …` с файлами окружения текущего релиза. Наличие этого пути ещё не означает, что стенд развёрнут.
-
-## Устройство репозитория
-
-| Каталог | Что там |
-|---|---|
-| `backend/` | FastAPI, модульный монолит: контексты Раунд и Медиа, порты и адаптеры (раздел 4 архитектуры) |
-| `backend/bots/` | боты для разработки и тестов против LiveKit |
-| `frontend/` | React SPA, тот же гексагон, что на бэкенде (раздел 7) |
-| `frontend/src/contract/` | схема OpenAPI и TS-типы, сгенерированные из бэкенда; руками не правятся |
-| `deploy/dev/` | конфигурация Postgres и LiveKit для разработки |
-| `deploy/server/` | бандл развёртывания стенда и прода: compose, конфиги Caddy и LiveKit, образец `.env` сервера, агент выкатки `agent.py`, серверный `justfile` для CLI и юниты systemd |
-| `tools/git/` | проверка сообщений коммитов и заголовков PR |
-| `tools/app-version.sh` | версия приложения для образов: дата и sha коммита |
-| `.github/` | CI и Dependabot (раздел 10) |
-
-Правила слоёв проверяют `import-linter` на бэкенде и `dependency-cruiser` на фронтенде — локально в `just lint` и в CI.
-
-## Как вносить изменения
-
-- Короткая ветка и PR в `main`, squash-merge, только при зелёной проверке `ci-ok`. Свои PR сливает Claude. PR, которые меняют ограничители Claude (`.claude/`, `tools/git/`, `lefthook.yml`), и PR ботов сливает автор.
-- Сообщение коммита и заголовок PR — одна строка `type: description` на английском. Типы: `feat`, `fix`, `refactor`, `docs`, `test`, `chore`. Проверяют хук `commit-msg` и CI.
-- Крупное решение сначала обсуждается и записывается в [ADR](docs/adr/).
-- Проверка на телефоне — через стенд, он появится в срезе С: локальный LiveKit доступен только с этой машины.
-- Репозиторий публичный: секретов и файлов `.env` в нём нет.
-
-Лицензии пока нет: все права защищены.
+Лицензия не назначена (all rights reserved). Репозиторий публичный — секреты и файлы `.env` в нём не хранятся.
