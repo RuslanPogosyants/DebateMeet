@@ -1,0 +1,28 @@
+# Hardened local sandbox container for running coding agents (e.g. OpenCode V2,
+# which has no built-in OS sandbox).
+#
+# Example run (FS + Network are an inseparable pair: never mount secrets or docker.sock):
+#   docker build -f deploy/dev/Dockerfile.sandbox -t debatemeet-sandbox:dev .
+#   docker run --rm -it \
+#     --cap-drop=ALL \
+#     --security-opt=no-new-privileges:true \
+#     --read-only \
+#     --tmpfs /tmp:rw,noexec,nosuid,size=256m \
+#     --network=none \
+#     -v "$(pwd):/workspace:rw" \
+#     debatemeet-sandbox:dev
+
+FROM python:3.14-slim-bookworm
+
+RUN useradd --create-home --uid 10001 --shell /bin/bash agent \
+    && mkdir -p /workspace \
+    && chown agent:agent /workspace
+
+USER agent
+WORKDIR /workspace
+
+ENV PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1 \
+    HOME=/home/agent
+
+CMD ["/bin/bash"]
