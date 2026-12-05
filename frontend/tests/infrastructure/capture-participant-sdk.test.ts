@@ -19,6 +19,8 @@ type Permission = Parameters<LocalParticipant['setPermissions']>[0]
 function protocol(value: unknown): value is {
   TrackInfo: new (data: Partial<TrackInfo>) => TrackInfo
   ParticipantPermission: new (data: Partial<Permission>) => Permission
+  TrackSource: { CAMERA: TrackInfo['source']; MICROPHONE: TrackInfo['source'] }
+  TrackType: { AUDIO: TrackInfo['type']; VIDEO: TrackInfo['type'] }
 } {
   return (
     typeof value === 'object' &&
@@ -26,7 +28,9 @@ function protocol(value: unknown): value is {
     'TrackInfo' in value &&
     typeof value.TrackInfo === 'function' &&
     'ParticipantPermission' in value &&
-    typeof value.ParticipantPermission === 'function'
+    typeof value.ParticipantPermission === 'function' &&
+    'TrackSource' in value &&
+    'TrackType' in value
   )
 }
 // Use the pinned SDK's own protobuf factory without adding another package version.
@@ -175,7 +179,7 @@ function setup() {
   // The real participant, publication, track and locks run unchanged. Only RTC/signalling
   // boundaries are replaced, and every sender entry records the raw track's enabled state.
   vi.spyOn(engine, 'isClosed', 'get').mockReturnValue(false)
-  vi.spyOn(engine.client, 'currentState', 'get').mockReturnValue(1)
+  Object.defineProperty(engine.client, 'currentState', { get: () => 1, configurable: true })
   Reflect.set(engine, 'pcManager', {
     currentState: 0,
     publisher: { setTrackCodecBitrate() {}, getTransceivers: () => [], removeTrack() {} },
@@ -382,8 +386,8 @@ describe('installed ESM participant capture lifecycle', () => {
       publishing.release(
         new messages.TrackInfo({
           sid: 'TR_held',
-          source: kind === 'video' ? 1 : 2,
-          type: kind === 'video' ? 1 : 0,
+          source: kind === 'video' ? messages.TrackSource.CAMERA : messages.TrackSource.MICROPHONE,
+          type: kind === 'video' ? messages.TrackType.VIDEO : messages.TrackType.AUDIO,
           codecs: [],
           audioFeatures: [],
         }),

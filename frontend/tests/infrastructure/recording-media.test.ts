@@ -14,12 +14,16 @@ import { LiveKitMediaSession } from '@/infrastructure/media-session'
 type TrackInfo = ConstructorParameters<typeof LocalTrackPublication>[1]
 function hasTrackFactory(value: unknown): value is {
   TrackInfo: new (data: Partial<TrackInfo>) => TrackInfo
+  TrackSource: { MICROPHONE: TrackInfo['source'] }
+  TrackType: { AUDIO: TrackInfo['type'] }
 } {
   return (
     typeof value === 'object' &&
     value !== null &&
     'TrackInfo' in value &&
-    typeof value.TrackInfo === 'function'
+    typeof value.TrackInfo === 'function' &&
+    'TrackSource' in value &&
+    'TrackType' in value
   )
 }
 const protocol: unknown = createRequire(import.meta.resolve('livekit-client'))('@livekit/protocol')
@@ -86,7 +90,12 @@ function setup() {
   track.source = Track.Source.Microphone
   const publication = new LocalTrackPublication(
     Track.Kind.Audio,
-    new messages.TrackInfo({ sid: 'TR_recording_mic', source: 2, type: 0, muted: false }),
+    new messages.TrackInfo({
+      sid: 'TR_recording_mic',
+      source: messages.TrackSource.MICROPHONE,
+      type: messages.TrackType.AUDIO,
+      muted: false,
+    }),
     track,
   )
   room.localParticipant.trackPublications.set(publication.trackSid, publication)
