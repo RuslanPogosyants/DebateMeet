@@ -16,7 +16,7 @@ import { Sheet } from './sheet'
 import { ParticipantRoster } from './participant-roster'
 import { HandBadge, JudgeParticipantActions } from './participant-actions'
 export { HandBadge, ParticipantActions } from './participant-actions'
-import { RuntimeDevices } from './round-resilience'
+import { NoiseControls, RuntimeDevices } from './round-resilience'
 
 const reactions: readonly [ReactionCode, string][] = [
   ['clap', '👏'],
@@ -96,9 +96,11 @@ export function HandQueue({
           onClick={() => setRosterOpen(true)}
         >
           <ControlIcon kind="hand" />
-          <span className="hand-queue-count" aria-hidden="true">
-            {queue.length}
-          </span>
+          {queue.length > 0 && (
+            <span className="hand-queue-count" aria-hidden="true">
+              {queue.length}
+            </span>
+          )}
         </button>
         {rosterOpen && (
           <ParticipantRoster
@@ -270,21 +272,23 @@ export function ReactionControls({ controller }: { controller: RoundController }
   const state = useStore(controller.store)
   return (
     <div className="reaction-buttons" role="group" aria-label={socialStrings.reactions}>
-      {reactions.map(([reaction, symbol]) => (
-        <button
-          key={reaction}
-          className="reaction-button"
-          type="button"
-          aria-label={reactionLabel(symbol)}
-          title={reactionLabel(symbol)}
-          disabled={state.stage !== 'connected' || !controller.social.canReact()}
-          onClick={() => {
-            void controller.react(reaction)
-          }}
-        >
-          <span aria-hidden="true">{symbol}</span>
-        </button>
-      ))}
+      {reactions
+        .filter(([reaction]) => reaction !== 'thumbs_up')
+        .map(([reaction, symbol]) => (
+          <button
+            key={reaction}
+            className="reaction-button"
+            type="button"
+            aria-label={reactionLabel(symbol)}
+            title={reactionLabel(symbol)}
+            disabled={state.stage !== 'connected' || !controller.social.canReact()}
+            onClick={() => {
+              void controller.react(reaction)
+            }}
+          >
+            <span aria-hidden="true">{symbol}</span>
+          </button>
+        ))}
     </div>
   )
 }
@@ -331,6 +335,7 @@ export function SoundControls({
         <Sheet title={strings.round.devices} onClose={() => setOpen(false)}>
           <div className="sound-controls">
             <RuntimeDevices controller={controller} />
+            <NoiseControls controller={controller} />
             <button
               className="action"
               type="button"

@@ -5,7 +5,8 @@ import { RoundController } from '@/application/round-controller'
 import { VersionSession } from '@/application/version-session'
 import {
   ConnectionNotice,
-  DiagnosticsPanel,
+  NoiseControls,
+  NoiseNotice,
   ProblemReport,
   QualityMark,
   RoundViewBoundary,
@@ -14,7 +15,7 @@ import {
   SceneControls,
   VersionNotice,
 } from '@/ui/components/round-resilience'
-import { ROUND_ID, SECRET, SELF, fixture } from '../fixtures'
+import { ROUND_ID, SELF, fixture } from '../fixtures'
 
 const controllers: RoundController[] = []
 function Broken(): never {
@@ -36,6 +37,44 @@ async function setup() {
   if (session === undefined) throw new Error('Missing media session')
   return { ...fakes, controller, session }
 }
+
+it('saves the noise setting without enabling the microphone and reports failures on the call', async () => {
+  const { controller, session } = await setup()
+  const microphone = vi.spyOn(session, 'microphone')
+  const change = vi.spyOn(session, 'setNoiseSuppression')
+  render(
+    <>
+      <NoiseControls controller={controller} />
+      <NoiseNotice controller={controller} />
+    </>,
+  )
+  const checkbox = screen.getByRole('checkbox', { name: /Шумоподавление/ })
+  expect(checkbox).toBeChecked()
+  await userEvent.click(checkbox)
+  expect(change).toHaveBeenLastCalledWith(false)
+  expect(microphone).not.toHaveBeenCalled()
+  await userEvent.click(checkbox)
+  act(() => {
+    controller.store.setState({
+      people: [{ id: SELF, microphone: true, camera: false, speaking: false }],
+    })
+    controller.devices.acceptNoiseStatus('unavailable')
+  })
+  expect(screen.getAllByText(/обычный звук/i).length).toBeGreaterThan(0)
+})
+
+it('changes the outgoing microphone volume without turning on the microphone', async () => {
+  const { controller, session } = await setup()
+  const mic = vi.spyOn(session, 'microphone')
+  const volume = vi.spyOn(session, 'setMicrophoneVolume')
+  render(<NoiseControls controller={controller} />)
+  fireEvent.change(screen.getByRole('slider', { name: /Громкость вашего микрофона/ }), {
+    target: { value: '150' },
+  })
+  expect(volume).toHaveBeenLastCalledWith(1.5)
+  expect(controller.devices.store.getState().microphoneVolume).toBe(1.5)
+  expect(mic).not.toHaveBeenCalled()
+})
 
 it('names quality in text rather than communicating it by colour alone', () => {
   render(<QualityMark quality="poor" />)
@@ -86,27 +125,15 @@ it('scene controls only change personal layout and self view', async () => {
   expect(api.commands).toEqual([])
 })
 
-it('hides the unsupported output selector while keeping the input selectors accessible', async () => {
+it('explains an unsupported output selector while keeping input selectors accessible', async () => {
   const { controller } = await setup()
   controller.devices.store.setState({ outputSupported: false })
   render(<RuntimeDevices controller={controller} />)
   expect(screen.getByRole('combobox', { name: 'Микрофон' })).toBeVisible()
   expect(screen.getByRole('combobox', { name: 'Камера' })).toBeVisible()
-  expect(screen.queryByRole('combobox', { name: 'Динамики' })).not.toBeInTheDocument()
+  expect(screen.getByRole('combobox', { name: /Динамики/ })).toBeDisabled()
   act(() => controller.devices.store.setState({ outputSupported: true }))
-  expect(screen.getByRole('combobox', { name: 'Динамики' })).toHaveValue('')
-})
-
-it('debug data contains safe diagnostics and peer aliases without the round link, names or credentials', async () => {
-  const { controller } = await setup()
-  controller.captureError(new Error(`https://example.test/r/${ROUND_ID}?secret=${SECRET}`))
-  render(<DiagnosticsPanel controller={controller} onClose={() => {}} />)
-  const text = screen.getByLabelText('Технические данные соединения').textContent ?? ''
-  expect(text).not.toContain(ROUND_ID)
-  expect(text).not.toContain(SELF)
-  expect(text).not.toContain(SECRET)
-  expect(text).not.toContain('Вика')
-  expect(text).not.toContain('https:')
+  expect(screen.getByRole('combobox', { name: /Динамики/ })).toHaveValue('')
 })
 
 it('a pending output change leaves independent microphone and camera selectors available', async () => {

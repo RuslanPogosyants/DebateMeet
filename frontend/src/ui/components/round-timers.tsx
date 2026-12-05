@@ -1,4 +1,12 @@
-import { useEffect, useId, useImperativeHandle, useRef, useState, type Ref } from 'react'
+import {
+  useEffect,
+  useId,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type Ref,
+  type ReactNode,
+} from 'react'
 import { useStore } from 'zustand'
 import type { RoundController } from '@/application/round-controller'
 import {
@@ -10,7 +18,7 @@ import {
   type TimerView,
 } from '@/domain/timer'
 import { ControlIcon } from './control-icon'
-import { formatTimerTime, parseTimerTime } from '@/ui/timer-time'
+import { formatTimerTime, formatTypedTimerTime, parseTimerTime } from '@/ui/timer-time'
 import { useServerTime } from '@/ui/use-server-time'
 import type { MeetingLayout } from '@/ui/use-meeting-layout'
 import { strings } from '@/ui/strings'
@@ -164,7 +172,12 @@ function TimerFace({
   return (
     <div className="countdown" data-running={running || undefined}>
       <div className="countdown-row">
-        <span className="countdown-digits" role="timer" aria-label={text.timer} aria-live="off">
+        <span
+          className={`countdown-digits${kind === 'speech' ? ` speech-digits-${speechState(timer, now)}` : ''}`}
+          role="timer"
+          aria-label={text.timer}
+          aria-live="off"
+        >
           {judge && state.stage === 'connected' ? (
             <input
               className="countdown-input"
@@ -185,8 +198,14 @@ function TimerFace({
                 event.currentTarget.select()
               }}
               onChange={(event) => {
-                draftRef.current = event.target.value
-                setDraft(event.target.value)
+                const value = formatTypedTimerTime(
+                  event.target.value,
+                  draftRef.current ?? '',
+                  event.nativeEvent instanceof InputEvent ? event.nativeEvent.inputType : '',
+                  event.target.selectionStart ?? event.target.value.length,
+                )
+                draftRef.current = value
+                setDraft(value)
                 setInvalid(false)
               }}
               onBlur={(event) => {
@@ -432,8 +451,14 @@ function DurationEditor({
         aria-describedby={hint}
         onFocus={(event) => event.currentTarget.select()}
         onChange={(event) => {
-          draftRef.current = event.target.value
-          setDraft(event.target.value)
+          const value = formatTypedTimerTime(
+            event.target.value,
+            draftRef.current ?? '',
+            event.nativeEvent instanceof InputEvent ? event.nativeEvent.inputType : '',
+            event.target.selectionStart ?? event.target.value.length,
+          )
+          draftRef.current = value
+          setDraft(value)
           setInvalid(false)
         }}
         onBlur={(event) => {
@@ -468,33 +493,9 @@ function DurationEditor({
 export function TimerHealth({ controller }: { controller: RoundController }) {
   const clock = useStore(controller.timers.store)
   const playbackBlocked = useStore(controller.store, (state) => state.playbackBlocked)
-  const approximate = !clock.synchronized || clock.degraded || (clock.uncertaintyMs ?? 0) > 250
-  if (!approximate && !playbackBlocked && clock.audio !== 'blocked') return null
+  if (!playbackBlocked && clock.audio !== 'blocked') return null
   return (
     <div className="timer-health">
-      {approximate && (
-        <div className="timer-clock-status" role="status">
-          <span>
-            {!clock.synchronized
-              ? strings.timers.approximate
-              : clock.degraded
-                ? strings.timers.degraded
-                : clock.syncing
-                  ? strings.timers.syncing
-                  : strings.timers.approximate}
-          </span>
-          <button
-            className="text-link"
-            type="button"
-            disabled={clock.syncing}
-            onClick={() => {
-              void controller.timers.resync()
-            }}
-          >
-            {clock.syncing ? strings.timers.syncing : strings.timers.resync}
-          </button>
-        </div>
-      )}
       {(playbackBlocked || clock.audio === 'blocked') && (
         <div className="meeting-banner timer-audio-status" role="alert">
           <span>{strings.round.playback}</span>
@@ -516,9 +517,11 @@ export function TimerHealth({ controller }: { controller: RoundController }) {
 export function RoundTimers({
   controller,
   layout,
+  toolbarAction,
 }: {
   controller: RoundController
   layout: MeetingLayout
+  toolbarAction?: ReactNode
 }) {
   const snapshot = useStore(controller.timers.store, (state) => state.snapshot)
   const [selected, setSelected] = useState<TimerKind | null>(null)
@@ -544,19 +547,22 @@ export function RoundTimers({
             </button>
           ))}
         </div>
-        <select
-          className="timer-direction"
-          aria-label="Направление отсчета"
-          data-timer-switch
-          value={directions[kind]}
-          onChange={(event) => {
-            const direction = event.target.value === 'stopwatch' ? 'stopwatch' : 'countdown'
-            setDirections((previous) => ({ ...previous, [kind]: direction }))
-          }}
-        >
-          <option value="countdown">Таймер</option>
-          <option value="stopwatch">Секундомер</option>
-        </select>
+        <div className="timer-actions">
+          <select
+            className="timer-direction"
+            aria-label="Направление отсчета"
+            data-timer-switch
+            value={directions[kind]}
+            onChange={(event) => {
+              const direction = event.target.value === 'stopwatch' ? 'stopwatch' : 'countdown'
+              setDirections((previous) => ({ ...previous, [kind]: direction }))
+            }}
+          >
+            <option value="countdown">Таймер</option>
+            <option value="stopwatch">Секундомер</option>
+          </select>
+          {toolbarAction}
+        </div>
       </div>
       <TimerReadouts controller={controller} kind={kind} direction={directions[kind]} updateTitle />
     </section>

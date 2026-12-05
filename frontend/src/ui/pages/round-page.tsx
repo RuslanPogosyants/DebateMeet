@@ -22,6 +22,7 @@ import { MotionDisplay } from '@/ui/components/round-motion'
 import { RoundSidebar } from '@/ui/components/round-sidebar'
 import { RoomsPanelToggle } from '@/ui/components/rooms-panel-toggle'
 import {
+  RecordingControl,
   RecordingIndicator,
   RecordingsLibrary,
   LocalRecordingsButton,
@@ -30,7 +31,7 @@ import { RoundStage } from '@/ui/components/round-stage'
 import { Sheet } from '@/ui/components/sheet'
 import {
   ConnectionNotice,
-  DiagnosticsPanel,
+  NoiseNotice,
   ProblemReport,
   RoundViewBoundary,
   RoundFailureActions,
@@ -63,7 +64,7 @@ function supportedBrowser(): boolean {
   return safari === null || Number(safari[1]) >= 17
 }
 
-function CopyLink({ labeled = false }: { labeled?: boolean }) {
+function CopyLink() {
   const [copied, setCopied] = useState(false)
   const [failed, setFailed] = useState(false)
   async function copy() {
@@ -75,9 +76,9 @@ function CopyLink({ labeled = false }: { labeled?: boolean }) {
     }
   }
   return (
-    <div>
+    <div className="copy-link">
       <button
-        className={labeled ? 'action copy-link-labeled' : 'action icon-control share-link'}
+        className="action icon-control share-link"
         aria-label={copied ? strings.round.copied : strings.round.copy}
         title={copied ? strings.round.copied : 'Поделиться ссылкой'}
         type="button"
@@ -86,7 +87,6 @@ function CopyLink({ labeled = false }: { labeled?: boolean }) {
         }}
       >
         <ControlIcon kind="share" />
-        {labeled && <span>{copied ? strings.round.copied : strings.round.copy}</span>}
       </button>
       {failed && (
         <p role="alert" className="text-caption">
@@ -102,6 +102,7 @@ function Prejoin({ controller }: { controller: RoundController }) {
   const error = useStore(controller.store, (state) => state.error)
   const [name, setName] = useState(() => preferences.name())
   const [camera, setCamera] = useState(false)
+  const [microphone, setMicrophone] = useState(false)
   const [devices, setDevices] = useState<DeviceSelection>({})
   const [health, setHealth] = useState<'checking' | 'ready' | 'unavailable'>('checking')
   useEffect(() => {
@@ -117,22 +118,28 @@ function Prejoin({ controller }: { controller: RoundController }) {
     const timer =
       error === 'updating'
         ? setTimeout(() => {
-            void controller.join(name, camera, devices)
+            void controller.join(name, camera, devices, microphone)
           }, 20_000)
         : undefined
     return () => {
       if (timer !== undefined) clearTimeout(timer)
     }
-  }, [error, controller, name, camera, devices])
+  }, [error, controller, name, camera, devices, microphone])
 
   function join(event: SubmitEvent<HTMLFormElement>) {
     event.preventDefault()
-    void controller.join(name, camera, devices)
+    void controller.join(name, camera, devices, microphone)
   }
 
   return (
     <div className="entry-layout">
-      <DevicePreview camera={camera} setCamera={setCamera} onSelection={setDevices} />
+      <DevicePreview
+        camera={camera}
+        setCamera={setCamera}
+        microphone={microphone}
+        setMicrophone={setMicrophone}
+        onSelection={setDevices}
+      />
       <section className="entry-form">
         <h1 className="font-display text-display font-bold">{strings.round.title}</h1>
         <p className="text-title">{strings.round.prejoin}</p>
@@ -150,7 +157,7 @@ function Prejoin({ controller }: { controller: RoundController }) {
             aria-invalid={error === 'invalid_name'}
           />
           <p id="microphone-notice" className="text-caption text-muted-foreground">
-            {strings.round.microphoneMuted}
+            {microphone ? strings.round.microphoneJoiningOn : strings.round.microphoneMuted}
           </p>
           <p className="server-status">
             {strings.round.server}
@@ -195,12 +202,12 @@ function Meeting({ controller }: { controller: RoundController }) {
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const roomsPanelId = useId()
   const [moreOpen, setMoreOpen] = useState(false)
-  const [utilityPanel, setUtilityPanel] = useState<'diagnostics' | 'report' | null>(null)
+  const [utilityPanel, setUtilityPanel] = useState<'report' | null>(null)
   const [recordingsOpen, setRecordingsOpen] = useState(false)
   const [recordingLeave, setRecordingLeave] = useState(false)
   const recordingState = useStore(controller.recording.store)
   const moreButton = useRef<HTMLButtonElement>(null)
-  function openUtility(panel: 'diagnostics' | 'report') {
+  function openUtility(panel: 'report') {
     setMoreOpen(false)
     setUtilityPanel(panel)
   }
@@ -208,17 +215,6 @@ function Meeting({ controller }: { controller: RoundController }) {
     setUtilityPanel(null)
     moreButton.current?.focus()
   }
-  useEffect(() => {
-    const shortcut = (event: KeyboardEvent) => {
-      if (event.ctrlKey && event.shiftKey && !event.altKey && event.key.toLowerCase() === 'd') {
-        event.preventDefault()
-        setMoreOpen(false)
-        setUtilityPanel('diagnostics')
-      }
-    }
-    window.addEventListener('keydown', shortcut)
-    return () => window.removeEventListener('keydown', shortcut)
-  }, [])
   const [previousLayout, setPreviousLayout] = useState(layout)
   if (previousLayout !== layout) {
     setPreviousLayout(layout)
@@ -349,6 +345,7 @@ function Meeting({ controller }: { controller: RoundController }) {
       >
         <VersionNotice controller={controller} />
         <ConnectionNotice controller={controller} />
+        <NoiseNotice controller={controller} />
         <SocialNotices controller={controller} />
         <TimerHealth controller={controller} />
         {state.motionChanged && (
@@ -446,17 +443,22 @@ function Meeting({ controller }: { controller: RoundController }) {
               <h1 className="font-display text-title font-bold" data-testid="current-room-heading">
                 {roomNames[room]}
               </h1>
-              <HandQueue controller={controller} compact />
               <JudgeControl controller={controller} panel compact />
+              <CopyLink />
               <p>{strings.round.hearing}</p>
             </div>
-            <SceneControls controller={controller} />
+            <RecordingControl controller={controller} occupied={recordingOccupied} room={room} />
           </div>
           <div className="scene-round-header">
             <MotionDisplay controller={controller} editable={layout !== 'narrow'} />
-            <RoundTimers controller={controller} layout={layout} />
+            <RoundTimers
+              controller={controller}
+              layout={layout}
+              toolbarAction={<HandQueue controller={controller} compact />}
+            />
           </div>
           <div className="meeting-scene">
+            <SceneControls controller={controller} />
             <RecordingIndicator controller={controller} onLibrary={() => setRecordingsOpen(true)} />
             <div className="meeting-call-area">
               <RoundStage key={room} controller={controller} layout={layout} />
@@ -474,33 +476,6 @@ function Meeting({ controller }: { controller: RoundController }) {
         >
           <div className="more-controls">
             <div className="utility-actions">
-              <CopyLink labeled />
-              <button
-                className="action"
-                type="button"
-                disabled={
-                  recordingState.phase !== 'idle' ||
-                  !controller.recording.platform.supported() ||
-                  recordingOccupied
-                }
-                onClick={() => {
-                  setMoreOpen(false)
-                  void controller.startRecording()
-                }}
-              >
-                Начать запись комнаты
-              </button>
-              {controller.recording.platform.supported() &&
-                !recordingOccupied &&
-                recordingState.phase === 'idle' && (
-                  <p className="text-caption">
-                    Выберите эту вкладку со звуком. Ваш включенный микрофон тоже попадет в запись.
-                  </p>
-                )}
-              {!controller.recording.platform.supported() && (
-                <p className="text-caption">Запись вкладки недоступна в этом браузере.</p>
-              )}
-              {recordingOccupied && <p className="text-caption">В этой комнате уже идет запись.</p>}
               <button
                 className="action"
                 type="button"
@@ -512,14 +487,6 @@ function Meeting({ controller }: { controller: RoundController }) {
                 Записи на этом компьютере
               </button>
               <SoundControls controller={controller} />
-              <button
-                className="action"
-                type="button"
-                aria-keyshortcuts="Control+Shift+D"
-                onClick={() => openUtility('diagnostics')}
-              >
-                {resilienceStrings.diagnostics}
-              </button>
               <button className="action" type="button" onClick={() => openUtility('report')}>
                 {resilienceStrings.report}
               </button>
@@ -540,9 +507,6 @@ function Meeting({ controller }: { controller: RoundController }) {
             <RoundSidebar controller={controller} tabs />
           </div>
         </Sheet>
-      )}
-      {utilityPanel === 'diagnostics' && (
-        <DiagnosticsPanel controller={controller} onClose={closeUtility} />
       )}
       {recordingsOpen && (
         <RecordingsLibrary
@@ -657,21 +621,23 @@ export function RoundPage() {
       <main className="entry-shell">
         <VersionNotice controller={controller} canReload />
         <h1 className="font-display text-display font-bold">{endedText[state.ended ?? 'left']}</h1>
+        <div className="entry-exit-actions">
+          <Link className="action-primary" to="/">
+            {strings.round.home}
+          </Link>
+          {state.ended !== 'removed' && state.ended !== 'deleted' && (
+            <button
+              className="action"
+              type="button"
+              onClick={() => {
+                void controller.join(services.preferences.name(), false)
+              }}
+            >
+              {strings.round.return}
+            </button>
+          )}
+        </div>
         <LocalRecordingsButton />
-        {state.ended !== 'removed' && state.ended !== 'deleted' && (
-          <button
-            className="action-primary"
-            type="button"
-            onClick={() => {
-              void controller.join(services.preferences.name(), false)
-            }}
-          >
-            {strings.round.return}
-          </button>
-        )}
-        <Link className="text-link" to="/">
-          {strings.round.home}
-        </Link>
       </main>
     )
   if (state.stage === 'joining')
@@ -681,6 +647,7 @@ export function RoundPage() {
         <h1 className="font-display text-display font-bold" role="status">
           {strings.round.joining}
         </h1>
+        {state.error !== null && <p role="status">Не удалось подключиться. Повторяем попытку…</p>}
         <button
           className="action"
           type="button"
