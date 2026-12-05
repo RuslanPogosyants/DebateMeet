@@ -11,7 +11,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-HOOK = Path(__file__).resolve().parents[2] / ".claude" / "hooks" / "git-guard.py"
+HOOK = Path(__file__).resolve().parents[2] / ".agents" / "hooks" / "git-guard.py"
+SECRET_HOOK = Path(__file__).resolve().parents[2] / ".agents" / "hooks" / "secret-and-harness-guard.py"
 spec = importlib.util.spec_from_file_location("git_guard", HOOK)
 assert spec and spec.loader
 git_guard = importlib.util.module_from_spec(spec)
@@ -249,6 +250,62 @@ class GitGuardTest(unittest.TestCase):
         self.assertEqual(blocked.returncode, 2)
         self.assertIn("BLOCKED", blocked.stderr)
 
+        bad_json = subprocess.run(
+            [sys.executable, str(HOOK)], input="{not json", capture_output=True, text=True
+        )
+        self.assertEqual(bad_json.returncode, 2)
+        self.assertIn("fail-closed", bad_json.stderr)
+
+    def test_fd_redirection_does_not_break_gh_pr_merge(self) -> None:
+        with (
+            mock.patch.object(git_guard, "pr_facts", return_value=pr()),
+            mock.patch.object(git_guard, "origin_slug", return_value=REPOSITORY),
+        ):
+            self.assert_allowed('gh pr merge 12 --squash --body "" 2>&1')
+            self.assert_allowed("gh pr merge 12 --squash 2>/dev/null")
+
+    def test_blocks_secret_dumps_in_bash(self) -> None:
+        for command in (
+            "cat backend/.env",
+            "rg SECRET backend/.env",
+            "head -n 5 .env.local",
+            "cat deploy/server/tls.key",
+            "printenv",
+            "env",
+        ):
+            with self.subTest(command=command):
+                self.assert_blocked(command)
+        self.assert_allowed("cat backend/.env.example")
+
+
+class SecretAndHarnessGuardTest(unittest.TestCase):
+    def run_hook(self, tool_name: str, file_path: str) -> subprocess.CompletedProcess[str]:
+        payload = json.dumps(
+            {"tool_name": tool_name, "tool_input": {"file_path": file_path}, "cwd": "/repo"}
+        )
+        return subprocess.run(
+            [sys.executable, str(SECRET_HOOK)], input=payload, capture_output=True, text=True
+        )
+
+    def test_blocks_secrets_and_allows_examples(self) -> None:
+        for tool in ("Read", "Edit", "Write"):
+            self.assertEqual(self.run_hook(tool, "backend/.env").returncode, 2)
+            self.assertEqual(self.run_hook(tool, "certs/server.pem").returncode, 2)
+            self.assertEqual(self.run_hook(tool, "backend/.env.example").returncode, 0)
+
+    def test_protects_harness_guardrails_from_silent_edits(self) -> None:
+        self.assertEqual(self.run_hook("Read", ".agents/hooks/git-guard.py").returncode, 0)
+        for path in (
+            ".agents/hooks/git-guard.py",
+            ".agents/hooks.json",
+            ".claude/settings.json",
+            ".opencode/plugins/repo-guard.ts",
+            "lefthook.yml",
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(self.run_hook("Edit", path).returncode, 2)
+        self.assertEqual(self.run_hook("Edit", "backend/src/debatemeet/main.py").returncode, 0)
+
 
 class MergePolicyTest(unittest.TestCase):
     def test_allows_a_green_pr_of_a_person_into_main(self) -> None:
@@ -270,6 +327,8 @@ class MergePolicyTest(unittest.TestCase):
             ("unknown origin", pr(), None),
             ("dependabot", pr(author={"login": "app/dependabot", "is_bot": True}), REPOSITORY),
             ("stacked", pr(baseRefName="feat/x"), REPOSITORY),
+            ("agents hook", pr(files=[{"path": ".agents/hooks/git-guard.py"}]), REPOSITORY),
+            ("opencode plugin", pr(files=[{"path": ".opencode/plugins/repo-guard.ts"}]), REPOSITORY),
             ("hook", pr(files=[{"path": ".claude/hooks/git-guard.py"}]), REPOSITORY),
             ("settings", pr(files=[{"path": ".claude/settings.json"}]), REPOSITORY),
             ("message policy", pr(files=[{"path": "tools/git/check_message.py"}]), REPOSITORY),

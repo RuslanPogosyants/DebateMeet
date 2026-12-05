@@ -1,0 +1,4 @@
+{"type":"turn","step":1,"tool":"Read","path":"frontend/e2e/room-isolation.spec.ts","status":"ok"}
+{"type":"turn","step":2,"tool":"Bash","command":"just test-e2e","status":"error","note":"Flaky timeout on room switch precondition (#52)"}
+{"type":"turn","step":3,"tool":"Edit","path":"frontend/e2e/room-isolation.spec.ts","status":"ok","note":"Added explicit precondition assertion before switch"}
+{"type":"turn","step":4,"tool":"Bash","command":"just test-e2e","status":"ok","note":"28/28 passed"}

@@ -1,18 +1,11 @@
 #!/usr/bin/env python3
-"""Claude Code PreToolUse hook for Bash: blocks the git and gh operations that
-CLAUDE.md ("Git and PRs") reserves for the author.
+"""PreToolUse hook for Bash / shell: blocks protected git/gh operations and
+secret dumps (`.env`, `printenv`) reserved for the author.
 
-Allowed: commits, pushes of feature branches, opening and updating PRs, reads,
-and `gh pr merge N --squash` once GitHub confirms the merge policy: a PR of this
-repository into main, opened by a person, that leaves the guardrails alone and
-whose latest ci-ok on the head commit is green.
-Blocked: push to main, force-push, remote deletes and tag pushes, --no-verify,
---amend, commit -a, hooksPath overrides, bulk or forced git add, any other merge,
-releases, gh repo, manual workflow runs, gh api writes, secrets and variables,
-attribution in commit and PR text, PR titles that break the commit format.
-
-A guardrail against accidents, not a security boundary: commands are split with
-shlex, heredoc bodies are skipped and command substitutions are not expanded.
+Single source of truth in `.agents/hooks/git-guard.py`, invoked by:
+- `.agents/hooks.json` (Antigravity)
+- `.claude/settings.json` (Claude Code)
+- `.opencode/plugins/repo-guard.ts` (OpenCode V2)
 
 Input: hook JSON on stdin (tool_input.command, cwd). Exit 2 blocks the call and
 shows stderr to the agent. Stdlib only, Python 3.9+. Tests: tools/git/test_git_guard.py.
@@ -39,20 +32,22 @@ SHELLS = ("sh", "bash", "zsh")
 ASSIGNMENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*=")
 SHORT_FLAGS_RE = re.compile(r"^-[A-Za-z]+$")
 HEREDOC_RE = re.compile(r"(?<!<)<<(?!<)-?[ \t]*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1")
+FD_REDIRECT_RE = re.compile(r"(?:^|(?<=\s))\d*>&\d+|(?:^|(?<=\s))\d+>>?\s*\S+")
 REPO_SLUG_RE = re.compile(r"github\.com[:/]+([^/]+/[^/]+?)(?:\.git)?(?:/|$)", re.IGNORECASE)
+SECRET_READ_PROGS = ("cat", "head", "tail", "less", "more", "grep", "rg", "sed", "awk", "bat")
 
 MERGE_BASE = "main"
 CI_SUMMARY_CHECK = "ci-ok"
-# They set Claude's own limits, so changes to them are merged by the author.
-GUARDRAIL_PATHS = (".claude/", "tools/git/", "lefthook.yml")
+# They set the agent's own limits, so changes to them are merged by the author.
+GUARDRAIL_PATHS = (".agents/hooks/", ".claude/", ".opencode/plugins/", "tools/git/", "lefthook.yml")
 PR_FACTS = "url,author,baseRefName,changedFiles,files,statusCheckRollup"
 MERGE_FORBIDDEN = {
     "--admin": "it bypasses the repository rules",
     "--auto": "auto-merge is not used",
     "--disable-auto": "auto-merge is not used",
     "--delete-branch": "deleting merged branches is left to the repository setting",
-    "--merge": "Claude merges with --squash",
-    "--rebase": "Claude merges with --squash",
+    "--merge": "agent merges with --squash",
+    "--rebase": "agent merges with --squash",
     "--repo": "merge from a checkout of this repository",
 }
 MERGE_SHORT_FLAGS = {"d": "--delete-branch", "m": "--merge", "r": "--rebase", "s": "--squash"}
@@ -80,8 +75,22 @@ def strip_heredocs(text: str) -> str:
     return "\n".join(kept)
 
 
+def is_secret_path(arg: str) -> bool:
+    name = Path(arg).name
+    if name in (".env.example", ".env.template", ".env.sample"):
+        return False
+    if name == ".env" or name.startswith(".env."):
+        return True
+    if name.endswith((".pem", ".key")):
+        return True
+    return False
+
+
 def split_commands(text: str) -> list[list[str]]:
     source = strip_heredocs(text)
+    # Strip shell FD redirections like `2>&1` or `2>/dev/null` before lexing
+    # so trailing FD numbers are not misparsed as positional arguments.
+    source = FD_REDIRECT_RE.sub(" ", source)
     try:
         lexer = shlex.shlex(source, posix=True, punctuation_chars=SEPARATOR_CHARS)
         lexer.whitespace = " \t\r"
@@ -138,7 +147,7 @@ def pr_facts(number: str, cwd: str) -> dict | None:
 
 
 def merge_refusal(facts: dict, repository: str | None) -> str | None:
-    """Why Claude may not merge the PR described by gh, or None when it may."""
+    """Why the agent may not merge the PR described by gh, or None when it may."""
     if repository is None or repo_slug(str(facts.get("url") or "")) != repository:
         return "the PR is not in this repository"
     if (facts.get("author") or {}).get("is_bot"):
@@ -155,7 +164,6 @@ def merge_refusal(facts: dict, repository: str | None) -> str | None:
     touched = [path for path in paths if path.startswith(GUARDRAIL_PATHS)]
     if touched:
         return f"it changes the guardrails ({touched[0]}): the author merges such PRs"
-    # A PR edit or a new push reruns CI on the same head: only the latest run counts.
     runs = [c for c in facts.get("statusCheckRollup") or [] if c.get("name") == CI_SUMMARY_CHECK]
     if not runs:
         return f"{CI_SUMMARY_CHECK} has not run on the head commit"
@@ -172,8 +180,7 @@ def branch_name(ref: str) -> str:
 
 
 def bare_push_targets(cwd: str) -> list[str] | None:
-    """Remote branches a push without refspecs may update, depending on push.default:
-    the current branch and its upstream. None when HEAD is detached."""
+    """Remote branches a push without refspecs may update."""
     branch = current_branch(cwd)
     if branch is None:
         return None
@@ -191,6 +198,8 @@ class Guard:
             self.check(tokens)
 
     def check(self, tokens: list[str]) -> None:
+        if tokens == ["env"] or (tokens and os.path.basename(tokens[0]) == "printenv"):
+            raise Blocked("dumping environment variables may expose secrets")
         i = 0
         while i < len(tokens) and (tokens[i] in WRAPPERS or ASSIGNMENT_RE.match(tokens[i])):
             i += 1
@@ -203,6 +212,10 @@ class Guard:
             self.cwd = os.path.normpath(os.path.join(self.cwd, target))
         elif program in SHELLS and len(args) >= 2 and re.match(r"^-[a-z]*c$", args[0]):
             Guard(args[1], self.cwd).run()
+        elif program in SECRET_READ_PROGS:
+            for arg in args:
+                if not arg.startswith("-") and is_secret_path(arg):
+                    raise Blocked(f"reading secret file {arg!r} via {program} is not allowed")
         elif program == "git":
             self.check_git(args)
         elif program == "gh":
@@ -289,7 +302,7 @@ class Guard:
                     if flag == "a":
                         raise Blocked("git commit -a stages every change: add explicit paths")
                     if flag in "mFCct":
-                        break  # the rest of the cluster is the option value
+                        break
         self.check_attribution(message_file)
 
     def check_push(self, rest: list[str], cwd: str) -> None:
@@ -409,7 +422,7 @@ class Guard:
                     flags.add(name)
             elif arg.startswith("-") and len(arg) > 1:
                 for j, letter in enumerate(arg[1:], start=2):
-                    if letter in MERGE_SHORT_VALUES:  # the rest of the cluster is the value
+                    if letter in MERGE_SHORT_VALUES:
                         values[MERGE_SHORT_VALUES[letter]] = arg[j:] or following
                         i += 0 if arg[j:] else 1
                         break
@@ -421,7 +434,7 @@ class Guard:
             if option in flags or option in values:
                 raise Blocked(f"gh pr merge {option}: {reason}")
         if "--squash" not in flags:
-            raise Blocked("gh pr merge without --squash: Claude merges with --squash")
+            raise Blocked("gh pr merge without --squash: agent merges with --squash")
         if len(positional) != 1 or not positional[0].isdigit():
             raise Blocked("gh pr merge needs exactly one PR number")
         number = positional[0]
@@ -504,14 +517,15 @@ class Guard:
 def main() -> int:
     try:
         payload = json.load(sys.stdin)
-    except ValueError:
-        return 0
+    except ValueError as exc:
+        print(f"BLOCKED by .agents/hooks/git-guard.py (fail-closed): invalid JSON ({exc}).", file=sys.stderr)
+        return 2
     command = (payload.get("tool_input") or {}).get("command") or ""
     cwd = payload.get("cwd") or os.getcwd()
     try:
         Guard(command, cwd).run()
     except Blocked as blocked:
-        print(f"BLOCKED by .claude/hooks/git-guard.py: {blocked}.", file=sys.stderr)
+        print(f"BLOCKED by .agents/hooks/git-guard.py: {blocked}.", file=sys.stderr)
         print("If the author should do it, give them the command as text.", file=sys.stderr)
         return 2
     return 0

@@ -1,0 +1,57 @@
+{
+  // OpenCode V2 (>= 2.4) configuration for DebateMeet.
+  // Single source of truth for rules, skills, hooks and agents lives in .agents/.
+  // OpenCode V2 natively discovers AGENTS.md and .agents/skills/*/SKILL.md.
+  "instructions": [
+    "AGENTS.md"
+  ],
+  "permissions": [
+    // Override OpenCode V2 unsafe default (external_directory is "allow" in V2)
+    { "action": "external_directory", "resource": "*", "effect": "ask" },
+
+    // Bounded authority for shell: ask by default, allow safe read-only / check commands
+    { "action": "shell", "resource": "*", "effect": "ask" },
+    { "action": "shell", "resource": "just check*", "effect": "allow" },
+    { "action": "shell", "resource": "just test-harness*", "effect": "allow" },
+    { "action": "shell", "resource": "git status*", "effect": "allow" },
+    { "action": "shell", "resource": "git diff*", "effect": "allow" },
+    { "action": "shell", "resource": "git log*", "effect": "allow" },
+
+    // Hard deny on reading or editing local secrets and private keys (last match wins)
+    { "action": "read", "resource": "**/.env", "effect": "deny" },
+    { "action": "read", "resource": "**/.env.*", "effect": "deny" },
+    { "action": "read", "resource": "**/.env.example", "effect": "allow" },
+    { "action": "edit", "resource": "**/.env*", "effect": "deny" },
+    { "action": "read", "resource": "**/*.pem", "effect": "deny" },
+    { "action": "read", "resource": "**/*.key", "effect": "deny" },
+
+    // Harness self-protection: require explicit confirmation before editing guardrails
+    { "action": "edit", "resource": ".agents/hooks/**", "effect": "ask" },
+    { "action": "edit", "resource": ".claude/settings.json", "effect": "ask" },
+    { "action": "edit", "resource": ".opencode/plugins/**", "effect": "ask" },
+    { "action": "edit", "resource": "lefthook.yml", "effect": "ask" }
+  ],
+  "mcp": {
+    "servers": {
+      "chrome-devtools": {
+        "type": "stdio",
+        // Pinned version prevents supply-chain Rug Pull attacks
+        "command": "npx",
+        "args": ["-y", "chrome-devtools-mcp@1.12.0"],
+        "codemode": true
+      },
+      "postgres-ro": {
+        "type": "stdio",
+        // Read-only is enforced by the PostgreSQL role `agent_ro` (deploy/dev/postgres-init.sql),
+        // never by a polite sentence in the prompt.
+        "command": "npx",
+        "args": [
+          "-y",
+          "@modelcontextprotocol/server-postgres@0.6.2",
+          "postgresql://agent_ro:agent_ro_dev@127.0.0.1:5450/debatemeet"
+        ],
+        "codemode": true
+      }
+    }
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "harness_version": "v2.0",
+  "rules": {
+    "caught_in_review_threshold": 3,
+    "escaped_after_review_threshold": 1,
+    "notes": "caught >= 3 -> strengthen writer rule or mechanical check; escaped >= 1 -> strengthen gate/reviewer immediately."
+  },
+  "categories": {
+    "missed_edge_cases": { "caught_in_review": 0, "escaped_after_review": 0 },
+    "tests_quality": { "caught_in_review": 0, "escaped_after_review": 0 },
+    "bandaid_design": { "caught_in_review": 0, "escaped_after_review": 0 },
+    "contract_drift": { "caught_in_review": 0, "escaped_after_review": 0 },
+    "scope_creep": { "caught_in_review": 0, "escaped_after_review": 0 },
+    "security_and_guards": { "caught_in_review": 0, "escaped_after_review": 0 }
+  },
+  "escaped_log": []
+}

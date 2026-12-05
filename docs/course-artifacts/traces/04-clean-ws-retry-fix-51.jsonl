@@ -1,0 +1,6 @@
+{"type":"turn","step":1,"tool":"Read","path":"docs/websocket-timeouts-20261030.md","status":"ok"}
+{"type":"turn","step":2,"tool":"Read","path":"frontend/src/infrastructure/livekit/connection-sdk.test.ts","status":"ok"}
+{"type":"turn","step":3,"tool":"Edit","path":"frontend/src/infrastructure/livekit/connection-sdk.test.ts","status":"ok","note":"RED test for reconnect timeout budget (#51)"}
+{"type":"turn","step":4,"tool":"Bash","command":"cd frontend && pnpm test","status":"error","note":"Confirmed RED"}
+{"type":"turn","step":5,"tool":"Edit","path":"frontend/src/infrastructure/livekit/media-session.ts","status":"ok"}
+{"type":"turn","step":6,"tool":"Bash","command":"just check","status":"ok","note":"GREEN with 0 hook blocks"}

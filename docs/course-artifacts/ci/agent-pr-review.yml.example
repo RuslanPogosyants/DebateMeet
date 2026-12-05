@@ -1,0 +1,41 @@
+# Example Headless CI Workflow (Async HITL: PR as Contract)
+# Rename to `agent-pr-review.yml` and configure secrets to enable.
+#
+# Demonstrates running the SAME `.agents/` harness headlessly in CI with Day-1 safeguards:
+# - Read-only repository contents + PR comments only (never pushes or merges)
+# - Hard timeout, step/turn cap, and explicit model/budget guard
+# - Human stays in the loop via PR review (Async HITL)
+
+name: Agent PR Review (Example)
+
+on:
+  pull_request:
+    types: [opened, synchronize]
+
+permissions:
+  contents: read
+  pull-requests: write
+
+concurrency:
+  group: agent-review-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  headless-review:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run mechanical gate first (0 LLM tokens)
+        run: python3 tools/check.py --base origin/main --json > gate.json || true
+
+      - name: Run headless read-only review (Day-1 caps)
+        env:
+          # Scoped API key with strict spend limit, never a broad prod key
+          LLM_API_KEY: ${{ secrets.REVIEW_LLM_API_KEY }}
+        run: |
+          echo "Example command (adjust to your CLI — OpenCode / Claude Code / Codex):"
+          echo "opencode run --agent reviewer-correctness --max-steps 12 --format json < prompt.md"

@@ -18,10 +18,16 @@ node_modules/
 .pnpm-store/
 dist/
 
-# Claude Code: only the shared settings and hooks are tracked
+# Claude Code: only the shared adapter settings are tracked (logic lives in .agents/)
 .claude/*
 !.claude/settings.json
-!.claude/hooks/
+
+# OpenCode: only the shared thin plugin adapter is tracked
+.opencode/*
+!.opencode/plugins/
+
+# Local working specs, plans and scratch artifacts
+docs/tasks/
 
 # Personal lefthook overrides
 lefthook-local.yml
