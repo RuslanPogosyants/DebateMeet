@@ -3,7 +3,7 @@
 # agent copies the files into the static folder Caddy serves. Build context: frontend/; `just images`.
 
 # Node 24.21.0; pnpm is the packageManager of package.json, through corepack. Dependabot moves the digest.
-FROM node:24-slim@sha256:0e0ff40c39bc087845bfb27465a0df4ea419520094bc35842ff83dd8cbe6f9b6 AS build
+FROM node:24-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 AS build
 ENV COREPACK_ENABLE_DOWNLOAD_PROMPT=0
 RUN corepack enable
 WORKDIR /app
